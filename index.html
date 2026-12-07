@@ -25,30 +25,19 @@
     z-index: 30; cursor: pointer; padding: 0;
     backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
   }
-  #skillBtn {
+  #swapBtn {
     position: absolute; left: 10px; bottom: 10px; width: 46px; height: 46px;
-    border-radius: 50%; border: 2px solid rgba(120,150,255,.35); color: #fff;
-    font-size: 20px; display: flex; align-items: center; justify-content: center;
+    border-radius: 50%; border: 2px solid rgba(120,150,255,.35); color: #cbd5e1;
+    font-size: 22px; line-height: 1; display: flex; align-items: center; justify-content: center;
     padding: 0; cursor: pointer; z-index: 30; opacity: .5;
-    transition: opacity .2s, box-shadow .2s; backdrop-filter: blur(4px);
+    background: rgba(20,24,48,.6); backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
+    transition: opacity .2s, box-shadow .2s, transform .1s;
   }
-  #skillBtn::before {
-    content: ''; position: absolute; inset: 4px; border-radius: 50%;
-    background: rgba(13,16,34,.94);
-  }
-  #skillBtn span { position: relative; z-index: 1; }
-  #skillBtn.ready {
-    opacity: 1; box-shadow: 0 0 18px rgba(255,170,60,.8);
-    border-color: rgba(255,200,100,.9); animation: skillPulse 1.5s ease-in-out infinite;
-  }
-  #skillBtn.active {
-    opacity: 1; animation: none; border-color: #ffcf70;
-    box-shadow: 0 0 0 4px rgba(255,190,90,.3), 0 0 26px rgba(255,170,60,.95);
-  }
-  @keyframes skillPulse {
-    0%, 100% { transform: scale(1); }
-    50% { transform: scale(1.07); }
+  #swapBtn:active { transform: scale(.92); }
+  #swapBtn.enabled {
+    opacity: 1; color: #fff; border-color: rgba(139,159,252,.75);
+    box-shadow: 0 0 14px rgba(91,124,250,.45);
   }
   .overlay {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -85,7 +74,7 @@
 <div id="app">
   <canvas id="game"></canvas>
   <button id="muteBtn" aria-label="声音开关">🔊</button>
-  <button id="skillBtn" aria-label="陨石打击"><span id="skillIcon">☄️</span></button>
+  <button id="swapBtn" aria-label="交换下一颗"><span>⇄</span></button>
 
   <div id="startOverlay" class="overlay">
     <div class="panel">
@@ -94,7 +83,7 @@
       <p class="sub">拖动瞄准 · 松手落下</p>
       <div class="chain">尘埃 → 陨石 → 卫星 → 行星 → 气态巨行星<br>褐矮星 → 恒星 → 红巨星 → 蓝超巨星 → 中子星 → <b>黑洞</b></div>
       <button id="startBtn" class="btn">开始游戏</button>
-      <p class="hint">两颗相同天体相碰会合成进化<br>堆积超过红色警戒线太久就结束<br>合成攒能量，点左下角 ☄️ 释放陨石打击</p>
+      <p class="hint">两颗相同天体相碰会合成进化<br>堆积超过红色警戒线太久就结束<br>手里有两颗球，点左下角 ⇄ 可交换顺序<br>合成到「目标天体」有 3 倍分数</p>
     </div>
   </div>
 
@@ -142,7 +131,7 @@ const overOverlay = document.getElementById('overOverlay');
 const startBtn = document.getElementById('startBtn');
 const retryBtn = document.getElementById('retryBtn');
 const muteBtn = document.getElementById('muteBtn');
-const skillBtn = document.getElementById('skillBtn');
+const swapBtn = document.getElementById('swapBtn');
 const finalScoreEl = document.getElementById('finalScore');
 const bestScoreEl = document.getElementById('bestScore');
 
@@ -253,10 +242,9 @@ let shakeT = 0;
 let flash = 0;
 let session = 0;
 let lastTierShown = 0;
-let energy = 0;
-let skillMode = false;
-let strikeAim = { x: W / 2, y: 400 };
-const ENERGY_MAX = 8;
+const TARGET_INTERVAL = 30000;
+let targetLevel = 4;
+let targetTimer = 0;
 
 /* ============ 小工具 ============ */
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -311,11 +299,6 @@ function sfxBlackhole() {
 
 function vibrate(pattern) {
   try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* ignore */ }
-}
-
-function sfxStrike() {
-  tone(90, 0.5, 'sawtooth', 0.16, 30, 0);
-  tone(420, 0.25, 'square', 0.05, 70, 0.02);
 }
 
 /* ============ BGM：程序化生成的环境音乐（无版权素材） ============ */
@@ -517,20 +500,17 @@ function processPendingMerges() {
     else comboCount = 1;
     lastMergeAt = now;
     const mult = Math.min(comboCount, CONFIG.maxCombo);
-    const gain = Math.round(BASE_SCORE[nl] * (1 + 0.5 * (mult - 1)));
+    const isTarget = nl === targetLevel;
+    const gain = Math.round(BASE_SCORE[nl] * (1 + 0.5 * (mult - 1)) * (isTarget ? 3 : 1));
     score += gain;
 
-    const prevEnergy = energy;
-    energy = Math.min(ENERGY_MAX, energy + 1);
-    if (energy >= ENERGY_MAX && prevEnergy < ENERGY_MAX) {
-      popup(W / 2, 300, '陨石打击已就绪', 18, '#ffd166');
-      tone(1046.5, 0.15, 'sine', 0.08, null, 0);
-      tone(1568, 0.2, 'sine', 0.06, null, 0.09);
-    }
-    updateSkillUI();
-
     burst(nx, ny, lvl, 12);
-    popup(nx, ny - LEVELS[lvl - 1].r - 6, '+' + gain, 16, '#ffffff');
+    if (isTarget) {
+      popup(nx, ny - LEVELS[lvl - 1].r - 6, '目标 +' + gain, 18, '#ffd166');
+      tone(1318.5, 0.12, 'sine', 0.07, null, 0);
+    } else {
+      popup(nx, ny - LEVELS[lvl - 1].r - 6, '+' + gain, 16, '#ffffff');
+    }
     if (comboCount >= 3) {
       popups.push({ x: W / 2, y: 340, text: `连击 ×${comboCount}`, life: 1, maxLife: 850, size: 24 + Math.min(comboCount, 6) * 2, color: '#ffd166' });
     }
@@ -639,63 +619,46 @@ function dropBall() {
   createBall(x, SPAWN_Y, currentLevel, { seenBelow: false });
   sfxDrop();
   hasCurrent = false;
+  updateSwapUI();
   cooldownUntil = now + CONFIG.dropCooldown;
   setTimeout(() => {
     if (state === 'playing' && !hasCurrent) {
       currentLevel = nextLevel;
       nextLevel = rollLevel();
       hasCurrent = true;
+      updateSwapUI();
     }
   }, CONFIG.dropCooldown);
 }
 
-/* ============ 陨石打击（能量技能） ============ */
-function updateSkillUI() {
-  if (!skillBtn) return;
-  const pct = Math.min(100, (energy / ENERGY_MAX) * 100);
-  skillBtn.style.background = `conic-gradient(#7c9cff ${pct}%, rgba(255,255,255,.08) 0)`;
-  skillBtn.classList.toggle('ready', energy >= ENERGY_MAX && state === 'playing');
-  skillBtn.classList.toggle('active', skillMode);
+/* ============ 双选球 & 目标天体 ============ */
+function updateSwapUI() {
+  if (!swapBtn) return;
+  swapBtn.classList.toggle('enabled', state === 'playing' && hasCurrent);
 }
 
-function toggleSkill() {
-  if (state !== 'playing') return;
-  if (energy < ENERGY_MAX) {
-    popup(W / 2, 300, '能量不足', 16, '#8b9ffc');
-    return;
-  }
-  skillMode = !skillMode;
-  if (skillMode) popup(W / 2, 300, '点击屏幕释放陨石打击', 16, '#ffd166');
-  updateSkillUI();
+function swapBall() {
+  if (state !== 'playing' || !hasCurrent) return;
+  const tmp = currentLevel;
+  currentLevel = nextLevel;
+  nextLevel = tmp;
+  tone(660, 0.07, 'triangle', 0.06, null, 0);
+  tone(880, 0.07, 'triangle', 0.05, null, 0.05);
+  updateSwapUI();
 }
 
-function fireStrike(x, y) {
-  const R = 92;
-  const hits = [];
-  for (const b of balls) {
-    if (b.plugin.removed) continue;
-    const d = Math.hypot(b.position.x - x, b.position.y - y);
-    if (d < R + b.circleRadius * 0.55) hits.push(b);
-  }
-  if (!hits.length) {
-    popup(x, y, '没砸到', 14, '#8b9ffc');
-    return;
-  }
-  let gained = 120;
-  for (const b of hits) {
-    burst(b.position.x, b.position.y, b.plugin.level, 8);
-    removeBall(b);
-    gained += 40;
-  }
-  score += gained;
-  popup(x, y, '+' + gained, 22, '#ffd166');
-  flash = 0.5;
-  shakeT = 0.5;
-  sfxStrike();
-  vibrate(25);
-  energy = 0;
-  skillMode = false;
-  updateSkillUI();
+function rollTarget() {
+  const pool = [2, 3, 4, 5, 6, 7, 8];
+  let lv = pool[(Math.random() * pool.length) | 0];
+  if (lv === targetLevel) lv = lv >= 8 ? 7 : lv + 1;
+  return lv;
+}
+
+function rotateTarget() {
+  targetLevel = rollTarget();
+  targetTimer = 0;
+  popup(W / 2, 300, '新目标：' + LEVELS[targetLevel - 1].name, 17, '#ffd166');
+  tone(987.77, 0.12, 'sine', 0.06, null, 0);
 }
 
 /* ============ 危险判定 ============ */
@@ -749,11 +712,10 @@ function startGame() {
   dangerActive = false;
   shakeT = 0;
   flash = 0;
-  energy = 0;
-  skillMode = false;
-  strikeAim = { x: W / 2, y: 400 };
+  targetLevel = rollTarget();
+  targetTimer = 0;
   state = 'playing';
-  updateSkillUI();
+  updateSwapUI();
 
   startOverlay.classList.add('hidden');
   overOverlay.classList.add('hidden');
@@ -762,8 +724,7 @@ function startGame() {
 function gameOver() {
   if (state === 'over') return;
   state = 'over';
-  skillMode = false;
-  updateSkillUI();
+  updateSwapUI();
   sfxOver();
   vibrate([40, 80, 40]);
   shakeT = 0.6;
@@ -791,13 +752,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (state !== 'playing') return;
   e.preventDefault();
   unlockAudio();
-  const p = toLogical(e);
-  if (skillMode) {
-    strikeAim = p;
-    fireStrike(p.x, p.y);
-    return;
-  }
-  aimX = p.x;
+  aimX = toLogical(e).x;
   pointerActive = true;
   if (canvas.setPointerCapture) {
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
@@ -806,9 +761,7 @@ canvas.addEventListener('pointerdown', (e) => {
 
 window.addEventListener('pointermove', (e) => {
   if (state !== 'playing') return;
-  const p = toLogical(e);
-  if (skillMode) strikeAim = p;
-  else aimX = p.x;
+  aimX = toLogical(e).x;
 }, { passive: true });
 
 window.addEventListener('pointerup', () => {
@@ -833,11 +786,11 @@ muteBtn.addEventListener('pointerdown', (e) => {
   }
 });
 
-skillBtn.addEventListener('pointerdown', (e) => {
+swapBtn.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
   e.preventDefault();
   unlockAudio();
-  toggleSkill();
+  swapBall();
 });
 
 startBtn.addEventListener('click', startGame);
@@ -1090,37 +1043,6 @@ function drawGhost(t) {
   ctx.globalAlpha = 1;
 }
 
-function drawStrikeAim(t) {
-  if (!skillMode) return;
-  const x = clamp(strikeAim.x, LEFT + 12, RIGHT - 12);
-  const y = clamp(strikeAim.y, TOP + 12, BOTTOM - 12);
-
-  ctx.save();
-  ctx.setLineDash([6, 6]);
-  ctx.strokeStyle = 'rgba(255,190,90,.85)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(x, y, 92, 0, TAU);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.strokeStyle = 'rgba(255,190,90,.5)';
-  ctx.beginPath();
-  ctx.moveTo(x - 14, y);
-  ctx.lineTo(x + 14, y);
-  ctx.moveTo(x, y - 14);
-  ctx.lineTo(x, y + 14);
-  ctx.stroke();
-  ctx.restore();
-
-  ctx.save();
-  ctx.globalAlpha = 0.7 + 0.3 * Math.sin(t * 0.006);
-  ctx.fillStyle = '#ffd166';
-  ctx.textAlign = 'center';
-  setFont(13, '600');
-  ctx.fillText('陨石打击 · 点击释放', W / 2, 240);
-  ctx.restore();
-}
-
 function drawHUD(t) {
   ctx.textBaseline = 'alphabetic';
 
@@ -1142,6 +1064,9 @@ function drawHUD(t) {
   ctx.fillStyle = 'rgba(226,232,240,.92)';
   setFont(16, '600');
   ctx.fillText(String(best), 394, 54);
+  ctx.fillStyle = 'rgba(255,209,102,.75)';
+  setFont(10, '500');
+  ctx.fillText('目标 ' + LEVELS[targetLevel - 1].name, 394, 76);
 
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(203,213,225,.5)';
@@ -1193,7 +1118,6 @@ function render(t) {
   }
 
   drawGhost(t);
-  drawStrikeAim(t);
   drawParticles();
   drawPopups();
   drawHUD(t);
@@ -1235,6 +1159,8 @@ function frame(t) {
 
   if (state === 'playing') {
     updateDanger(dt, t);
+    targetTimer += dt;
+    if (targetTimer >= TARGET_INTERVAL) rotateTarget();
     const tier = gravityTier();
     if (tier > lastTierShown) {
       lastTierShown = tier;
@@ -1250,7 +1176,7 @@ function frame(t) {
 // 初始化预览
 currentLevel = rollLevel();
 nextLevel = rollLevel();
-updateSkillUI();
+updateSwapUI();
 
 requestAnimationFrame(frame);
 })();
