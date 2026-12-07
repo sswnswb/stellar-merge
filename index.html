@@ -25,6 +25,31 @@
     z-index: 30; cursor: pointer; padding: 0;
     backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
   }
+  #skillBtn {
+    position: absolute; left: 10px; bottom: 10px; width: 46px; height: 46px;
+    border-radius: 50%; border: 2px solid rgba(120,150,255,.35); color: #fff;
+    font-size: 20px; display: flex; align-items: center; justify-content: center;
+    padding: 0; cursor: pointer; z-index: 30; opacity: .5;
+    transition: opacity .2s, box-shadow .2s; backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  #skillBtn::before {
+    content: ''; position: absolute; inset: 4px; border-radius: 50%;
+    background: rgba(13,16,34,.94);
+  }
+  #skillBtn span { position: relative; z-index: 1; }
+  #skillBtn.ready {
+    opacity: 1; box-shadow: 0 0 18px rgba(255,170,60,.8);
+    border-color: rgba(255,200,100,.9); animation: skillPulse 1.5s ease-in-out infinite;
+  }
+  #skillBtn.active {
+    opacity: 1; animation: none; border-color: #ffcf70;
+    box-shadow: 0 0 0 4px rgba(255,190,90,.3), 0 0 26px rgba(255,170,60,.95);
+  }
+  @keyframes skillPulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.07); }
+  }
   .overlay {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     background: rgba(4,6,16,.62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
@@ -60,6 +85,7 @@
 <div id="app">
   <canvas id="game"></canvas>
   <button id="muteBtn" aria-label="声音开关">🔊</button>
+  <button id="skillBtn" aria-label="陨石打击"><span id="skillIcon">☄️</span></button>
 
   <div id="startOverlay" class="overlay">
     <div class="panel">
@@ -68,7 +94,7 @@
       <p class="sub">拖动瞄准 · 松手落下</p>
       <div class="chain">尘埃 → 陨石 → 卫星 → 行星 → 气态巨行星<br>褐矮星 → 恒星 → 红巨星 → 蓝超巨星 → 中子星 → <b>黑洞</b></div>
       <button id="startBtn" class="btn">开始游戏</button>
-      <p class="hint">两颗相同天体相碰会合成进化<br>堆积超过红色警戒线太久就结束</p>
+      <p class="hint">两颗相同天体相碰会合成进化<br>堆积超过红色警戒线太久就结束<br>合成攒能量，点左下角 ☄️ 释放陨石打击</p>
     </div>
   </div>
 
@@ -116,6 +142,7 @@ const overOverlay = document.getElementById('overOverlay');
 const startBtn = document.getElementById('startBtn');
 const retryBtn = document.getElementById('retryBtn');
 const muteBtn = document.getElementById('muteBtn');
+const skillBtn = document.getElementById('skillBtn');
 const finalScoreEl = document.getElementById('finalScore');
 const bestScoreEl = document.getElementById('bestScore');
 
@@ -138,18 +165,18 @@ resize();
 
 /* ============ 天体等级表 ============ */
 const LEVELS = [
-  { name: '尘埃',       r: 28,  kind: 'crater',  colors: ['#d6cbb8', '#a89a80', '#6b5f4a'], glow: null },
-  { name: '陨石',       r: 31,  kind: 'crater',  colors: ['#a2968b', '#6b5d52', '#332b25'], glow: null },
-  { name: '小行星',     r: 35,  kind: 'crater',  colors: ['#c98a5e', '#8f5636', '#4e2c18'], glow: null },
-  { name: '卫星',       r: 39,  kind: 'crater',  colors: ['#f1efed', '#b3ada7', '#6f6862'], glow: null },
-  { name: '行星',       r: 44,  kind: 'earth',   colors: ['#7dd3fc', '#2563eb', '#0b2a6b'], glow: null },
-  { name: '气态巨行星', r: 49,  kind: 'gas',     colors: ['#fde68a', '#f59e0b', '#92400e'], glow: null },
-  { name: '褐矮星',     r: 55,  kind: 'dwarf',   colors: ['#c08457', '#7c3f1d', '#3f1d0b'], glow: 'rgba(180,83,9,.45)' },
-  { name: '恒星',       r: 62,  kind: 'star',    colors: ['#fffbeb', '#fbbf24', '#f97316'], glow: '#fbbf24', core: 'rgba(255,244,190,.4)' },
-  { name: '红巨星',     r: 69,  kind: 'star',    colors: ['#fee2e2', '#ef4444', '#7f1d1d'], glow: 'rgba(239,68,68,.85)', core: 'rgba(254,202,202,.4)' },
-  { name: '蓝超巨星',   r: 77,  kind: 'star',    colors: ['#e0f2fe', '#38bdf8', '#1d4ed8'], glow: 'rgba(56,189,248,.9)', core: 'rgba(224,242,254,.45)' },
-  { name: '中子星',     r: 86,  kind: 'neutron', colors: ['#ffffff', '#e0f2fe', '#7dd3fc'], glow: 'rgba(226,232,240,.95)' },
-  { name: '黑洞',       r: 97,  kind: 'blackhole', colors: ['#241531', '#050208', '#000000'], glow: 'rgba(255,140,50,.55)' },
+  { name: '尘埃',       r: 32,  kind: 'crater',  colors: ['#d6cbb8', '#a89a80', '#6b5f4a'], glow: null },
+  { name: '陨石',       r: 35,  kind: 'crater',  colors: ['#a2968b', '#6b5d52', '#332b25'], glow: null },
+  { name: '小行星',     r: 40,  kind: 'crater',  colors: ['#c98a5e', '#8f5636', '#4e2c18'], glow: null },
+  { name: '卫星',       r: 45,  kind: 'crater',  colors: ['#f1efed', '#b3ada7', '#6f6862'], glow: null },
+  { name: '行星',       r: 50,  kind: 'earth',   colors: ['#7dd3fc', '#2563eb', '#0b2a6b'], glow: null },
+  { name: '气态巨行星', r: 56,  kind: 'gas',     colors: ['#fde68a', '#f59e0b', '#92400e'], glow: null },
+  { name: '褐矮星',     r: 63,  kind: 'dwarf',   colors: ['#c08457', '#7c3f1d', '#3f1d0b'], glow: 'rgba(180,83,9,.45)' },
+  { name: '恒星',       r: 71,  kind: 'star',    colors: ['#fffbeb', '#fbbf24', '#f97316'], glow: '#fbbf24', core: 'rgba(255,244,190,.4)' },
+  { name: '红巨星',     r: 79,  kind: 'star',    colors: ['#fee2e2', '#ef4444', '#7f1d1d'], glow: 'rgba(239,68,68,.85)', core: 'rgba(254,202,202,.4)' },
+  { name: '蓝超巨星',   r: 88,  kind: 'star',    colors: ['#e0f2fe', '#38bdf8', '#1d4ed8'], glow: 'rgba(56,189,248,.9)', core: 'rgba(224,242,254,.45)' },
+  { name: '中子星',     r: 98,  kind: 'neutron', colors: ['#ffffff', '#e0f2fe', '#7dd3fc'], glow: 'rgba(226,232,240,.95)' },
+  { name: '黑洞',       r: 111, kind: 'blackhole', colors: ['#241531', '#050208', '#000000'], glow: 'rgba(255,140,50,.55)' },
 ];
 const MAX_LEVEL = LEVELS.length;
 
@@ -226,6 +253,10 @@ let shakeT = 0;
 let flash = 0;
 let session = 0;
 let lastTierShown = 0;
+let energy = 0;
+let skillMode = false;
+let strikeAim = { x: W / 2, y: 400 };
+const ENERGY_MAX = 8;
 
 /* ============ 小工具 ============ */
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -280,6 +311,140 @@ function sfxBlackhole() {
 
 function vibrate(pattern) {
   try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* ignore */ }
+}
+
+function sfxStrike() {
+  tone(90, 0.5, 'sawtooth', 0.16, 30, 0);
+  tone(420, 0.25, 'square', 0.05, 70, 0.02);
+}
+
+/* ============ BGM：程序化生成的环境音乐（无版权素材） ============ */
+const BGM_VOL = 0.18;
+const BGM = { started: false, gain: null, delay: null, timer: null, nextTime: 0, step: 0, bar: 0 };
+const BGM_CHORDS = [
+  [50, 57, 60, 64, 65], // Dm9
+  [46, 53, 57, 62],     // Bbmaj7
+  [53, 57, 60, 64],     // Fmaj7
+  [48, 52, 55, 62],     // Cadd9
+];
+const BGM_ROOTS = [38, 34, 41, 36];
+const BGM_ARP = [62, 65, 67, 69, 72, 74, 77, 79];
+const BGM_BPM = 72;
+const BGM_BEAT = 60 / BGM_BPM;
+const BGM_BAR = BGM_BEAT * 4;
+
+function midiFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+function setupBGM() {
+  if (BGM.gain || !actx) return;
+  const master = actx.createGain();
+  master.gain.value = muted ? 0 : BGM_VOL;
+  master.connect(actx.destination);
+
+  const delay = actx.createDelay(1.0);
+  delay.delayTime.value = BGM_BEAT * 0.75;
+  const fb = actx.createGain();
+  fb.gain.value = 0.3;
+  const wet = actx.createGain();
+  wet.gain.value = 0.5;
+  delay.connect(fb);
+  fb.connect(delay);
+  delay.connect(wet);
+  wet.connect(master);
+
+  BGM.gain = master;
+  BGM.delay = delay;
+}
+
+function bgmPad(midi, t, dur) {
+  const f = midiFreq(midi);
+  const o1 = actx.createOscillator();
+  const o2 = actx.createOscillator();
+  o1.type = 'sine';
+  o2.type = 'triangle';
+  o1.frequency.value = f;
+  o2.frequency.value = f * 1.004;
+  const g = actx.createGain();
+  const lp = actx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 850;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.04, t + 0.9);
+  g.gain.setValueAtTime(0.04, t + Math.max(0.95, dur - 1.1));
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o1.connect(g);
+  o2.connect(g);
+  g.connect(lp);
+  lp.connect(BGM.gain);
+  o1.start(t);
+  o2.start(t);
+  o1.stop(t + dur + 0.05);
+  o2.stop(t + dur + 0.05);
+}
+
+function bgmBass(midi, t, dur) {
+  const o = actx.createOscillator();
+  o.type = 'sine';
+  o.frequency.value = midiFreq(midi);
+  const g = actx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.08, t + 0.06);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g);
+  g.connect(BGM.gain);
+  o.start(t);
+  o.stop(t + dur + 0.05);
+}
+
+function bgmArp(midi, t) {
+  const o = actx.createOscillator();
+  o.type = 'triangle';
+  o.frequency.value = midiFreq(midi);
+  const g = actx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.05, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+  o.connect(g);
+  g.connect(BGM.gain);
+  g.connect(BGM.delay);
+  o.start(t);
+  o.stop(t + 0.55);
+}
+
+function scheduleBGM() {
+  if (!actx || !BGM.gain) return;
+  if (BGM.nextTime < actx.currentTime - 0.5) BGM.nextTime = actx.currentTime + 0.1;
+  let guard = 0;
+  while (BGM.nextTime < actx.currentTime + 0.6 && guard++ < 64) {
+    const t = BGM.nextTime;
+    const bar = BGM.bar % 4;
+    if (BGM.step === 0) {
+      for (const m of BGM_CHORDS[bar]) bgmPad(m, t, BGM_BAR);
+      bgmBass(BGM_ROOTS[bar], t, BGM_BEAT * 1.7);
+      bgmBass(BGM_ROOTS[bar] + 12, t + BGM_BEAT * 2, BGM_BEAT * 1.5);
+    } else if (BGM.step % 2 === 0) {
+      const note = BGM_ARP[(Math.random() * BGM_ARP.length) | 0];
+      bgmArp(note, t);
+      if (Math.random() < 0.2) bgmArp(note + 12, t + BGM_BEAT * 0.25);
+    }
+    BGM.nextTime += BGM_BEAT / 2;
+    BGM.step++;
+    if (BGM.step >= 8) {
+      BGM.step = 0;
+      BGM.bar++;
+    }
+  }
+}
+
+function startBGM() {
+  if (BGM.started || !actx) return;
+  setupBGM();
+  if (!BGM.gain) return;
+  BGM.started = true;
+  BGM.nextTime = actx.currentTime + 0.15;
+  BGM.step = 0;
+  BGM.bar = 0;
+  BGM.timer = setInterval(scheduleBGM, 80);
 }
 
 /* ============ 球体创建 / 移除 ============ */
@@ -354,6 +519,15 @@ function processPendingMerges() {
     const mult = Math.min(comboCount, CONFIG.maxCombo);
     const gain = Math.round(BASE_SCORE[nl] * (1 + 0.5 * (mult - 1)));
     score += gain;
+
+    const prevEnergy = energy;
+    energy = Math.min(ENERGY_MAX, energy + 1);
+    if (energy >= ENERGY_MAX && prevEnergy < ENERGY_MAX) {
+      popup(W / 2, 300, '陨石打击已就绪', 18, '#ffd166');
+      tone(1046.5, 0.15, 'sine', 0.08, null, 0);
+      tone(1568, 0.2, 'sine', 0.06, null, 0.09);
+    }
+    updateSkillUI();
 
     burst(nx, ny, lvl, 12);
     popup(nx, ny - LEVELS[lvl - 1].r - 6, '+' + gain, 16, '#ffffff');
@@ -475,6 +649,55 @@ function dropBall() {
   }, CONFIG.dropCooldown);
 }
 
+/* ============ 陨石打击（能量技能） ============ */
+function updateSkillUI() {
+  if (!skillBtn) return;
+  const pct = Math.min(100, (energy / ENERGY_MAX) * 100);
+  skillBtn.style.background = `conic-gradient(#7c9cff ${pct}%, rgba(255,255,255,.08) 0)`;
+  skillBtn.classList.toggle('ready', energy >= ENERGY_MAX && state === 'playing');
+  skillBtn.classList.toggle('active', skillMode);
+}
+
+function toggleSkill() {
+  if (state !== 'playing') return;
+  if (energy < ENERGY_MAX) {
+    popup(W / 2, 300, '能量不足', 16, '#8b9ffc');
+    return;
+  }
+  skillMode = !skillMode;
+  if (skillMode) popup(W / 2, 300, '点击屏幕释放陨石打击', 16, '#ffd166');
+  updateSkillUI();
+}
+
+function fireStrike(x, y) {
+  const R = 92;
+  const hits = [];
+  for (const b of balls) {
+    if (b.plugin.removed) continue;
+    const d = Math.hypot(b.position.x - x, b.position.y - y);
+    if (d < R + b.circleRadius * 0.55) hits.push(b);
+  }
+  if (!hits.length) {
+    popup(x, y, '没砸到', 14, '#8b9ffc');
+    return;
+  }
+  let gained = 120;
+  for (const b of hits) {
+    burst(b.position.x, b.position.y, b.plugin.level, 8);
+    removeBall(b);
+    gained += 40;
+  }
+  score += gained;
+  popup(x, y, '+' + gained, 22, '#ffd166');
+  flash = 0.5;
+  shakeT = 0.5;
+  sfxStrike();
+  vibrate(25);
+  energy = 0;
+  skillMode = false;
+  updateSkillUI();
+}
+
 /* ============ 危险判定 ============ */
 function updateDanger(dt, now) {
   let active = false;
@@ -505,6 +728,7 @@ function updateDanger(dt, now) {
 function startGame() {
   session++;
   unlockAudio();
+  startBGM();
 
   for (const b of [...balls]) removeBall(b);
   particles.length = 0;
@@ -525,7 +749,11 @@ function startGame() {
   dangerActive = false;
   shakeT = 0;
   flash = 0;
+  energy = 0;
+  skillMode = false;
+  strikeAim = { x: W / 2, y: 400 };
   state = 'playing';
+  updateSkillUI();
 
   startOverlay.classList.add('hidden');
   overOverlay.classList.add('hidden');
@@ -534,6 +762,8 @@ function startGame() {
 function gameOver() {
   if (state === 'over') return;
   state = 'over';
+  skillMode = false;
+  updateSkillUI();
   sfxOver();
   vibrate([40, 80, 40]);
   shakeT = 0.6;
@@ -561,7 +791,13 @@ canvas.addEventListener('pointerdown', (e) => {
   if (state !== 'playing') return;
   e.preventDefault();
   unlockAudio();
-  aimX = toLogical(e).x;
+  const p = toLogical(e);
+  if (skillMode) {
+    strikeAim = p;
+    fireStrike(p.x, p.y);
+    return;
+  }
+  aimX = p.x;
   pointerActive = true;
   if (canvas.setPointerCapture) {
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
@@ -570,7 +806,9 @@ canvas.addEventListener('pointerdown', (e) => {
 
 window.addEventListener('pointermove', (e) => {
   if (state !== 'playing') return;
-  aimX = toLogical(e).x;
+  const p = toLogical(e);
+  if (skillMode) strikeAim = p;
+  else aimX = p.x;
 }, { passive: true });
 
 window.addEventListener('pointerup', () => {
@@ -590,6 +828,16 @@ muteBtn.addEventListener('pointerdown', (e) => {
   unlockAudio();
   muted = !muted;
   muteBtn.textContent = muted ? '🔇' : '🔊';
+  if (BGM.gain && actx) {
+    BGM.gain.gain.setTargetAtTime(muted ? 0 : BGM_VOL, actx.currentTime, 0.05);
+  }
+});
+
+skillBtn.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  e.preventDefault();
+  unlockAudio();
+  toggleSkill();
 });
 
 startBtn.addEventListener('click', startGame);
@@ -842,6 +1090,37 @@ function drawGhost(t) {
   ctx.globalAlpha = 1;
 }
 
+function drawStrikeAim(t) {
+  if (!skillMode) return;
+  const x = clamp(strikeAim.x, LEFT + 12, RIGHT - 12);
+  const y = clamp(strikeAim.y, TOP + 12, BOTTOM - 12);
+
+  ctx.save();
+  ctx.setLineDash([6, 6]);
+  ctx.strokeStyle = 'rgba(255,190,90,.85)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x, y, 92, 0, TAU);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = 'rgba(255,190,90,.5)';
+  ctx.beginPath();
+  ctx.moveTo(x - 14, y);
+  ctx.lineTo(x + 14, y);
+  ctx.moveTo(x, y - 14);
+  ctx.lineTo(x, y + 14);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.globalAlpha = 0.7 + 0.3 * Math.sin(t * 0.006);
+  ctx.fillStyle = '#ffd166';
+  ctx.textAlign = 'center';
+  setFont(13, '600');
+  ctx.fillText('陨石打击 · 点击释放', W / 2, 240);
+  ctx.restore();
+}
+
 function drawHUD(t) {
   ctx.textBaseline = 'alphabetic';
 
@@ -914,6 +1193,7 @@ function render(t) {
   }
 
   drawGhost(t);
+  drawStrikeAim(t);
   drawParticles();
   drawPopups();
   drawHUD(t);
@@ -970,6 +1250,7 @@ function frame(t) {
 // 初始化预览
 currentLevel = rollLevel();
 nextLevel = rollLevel();
+updateSkillUI();
 
 requestAnimationFrame(frame);
 })();
