@@ -93,7 +93,7 @@ const { Engine, Bodies, Composite, Body, Events } = Matter;
 /* ============ 可调参数 ============ */
 const CONFIG = {
   gravity: 1.1,          // 重力，越大下落越快
-  dropCooldown: 420,     // 两次落球的最小间隔(ms)
+  dropCooldown: 340,     // 两次落球的最小间隔(ms)
   dangerTime: 1500,      // 超线停留多久判负(ms)
   comboWindow: 2000,     // 连击判定窗口(ms)
   maxCombo: 8,           // 连击倍率上限
@@ -138,18 +138,18 @@ resize();
 
 /* ============ 天体等级表 ============ */
 const LEVELS = [
-  { name: '尘埃',       r: 14,  kind: 'crater',  colors: ['#d6cbb8', '#a89a80', '#6b5f4a'], glow: null },
-  { name: '陨石',       r: 18,  kind: 'crater',  colors: ['#a2968b', '#6b5d52', '#332b25'], glow: null },
-  { name: '小行星',     r: 23,  kind: 'crater',  colors: ['#c98a5e', '#8f5636', '#4e2c18'], glow: null },
-  { name: '卫星',       r: 29,  kind: 'crater',  colors: ['#f1efed', '#b3ada7', '#6f6862'], glow: null },
-  { name: '行星',       r: 37,  kind: 'earth',   colors: ['#7dd3fc', '#2563eb', '#0b2a6b'], glow: null },
-  { name: '气态巨行星', r: 46,  kind: 'gas',     colors: ['#fde68a', '#f59e0b', '#92400e'], glow: null },
-  { name: '褐矮星',     r: 57,  kind: 'dwarf',   colors: ['#c08457', '#7c3f1d', '#3f1d0b'], glow: 'rgba(180,83,9,.45)' },
-  { name: '恒星',       r: 70,  kind: 'star',    colors: ['#fffbeb', '#fbbf24', '#f97316'], glow: '#fbbf24', core: 'rgba(255,244,190,.4)' },
-  { name: '红巨星',     r: 85,  kind: 'star',    colors: ['#fee2e2', '#ef4444', '#7f1d1d'], glow: 'rgba(239,68,68,.85)', core: 'rgba(254,202,202,.4)' },
-  { name: '蓝超巨星',   r: 102, kind: 'star',    colors: ['#e0f2fe', '#38bdf8', '#1d4ed8'], glow: 'rgba(56,189,248,.9)', core: 'rgba(224,242,254,.45)' },
-  { name: '中子星',     r: 122, kind: 'neutron', colors: ['#ffffff', '#e0f2fe', '#7dd3fc'], glow: 'rgba(226,232,240,.95)' },
-  { name: '黑洞',       r: 146, kind: 'blackhole', colors: ['#241531', '#050208', '#000000'], glow: 'rgba(255,140,50,.55)' },
+  { name: '尘埃',       r: 18,  kind: 'crater',  colors: ['#d6cbb8', '#a89a80', '#6b5f4a'], glow: null },
+  { name: '陨石',       r: 21,  kind: 'crater',  colors: ['#a2968b', '#6b5d52', '#332b25'], glow: null },
+  { name: '小行星',     r: 24,  kind: 'crater',  colors: ['#c98a5e', '#8f5636', '#4e2c18'], glow: null },
+  { name: '卫星',       r: 28,  kind: 'crater',  colors: ['#f1efed', '#b3ada7', '#6f6862'], glow: null },
+  { name: '行星',       r: 33,  kind: 'earth',   colors: ['#7dd3fc', '#2563eb', '#0b2a6b'], glow: null },
+  { name: '气态巨行星', r: 38,  kind: 'gas',     colors: ['#fde68a', '#f59e0b', '#92400e'], glow: null },
+  { name: '褐矮星',     r: 44,  kind: 'dwarf',   colors: ['#c08457', '#7c3f1d', '#3f1d0b'], glow: 'rgba(180,83,9,.45)' },
+  { name: '恒星',       r: 51,  kind: 'star',    colors: ['#fffbeb', '#fbbf24', '#f97316'], glow: '#fbbf24', core: 'rgba(255,244,190,.4)' },
+  { name: '红巨星',     r: 59,  kind: 'star',    colors: ['#fee2e2', '#ef4444', '#7f1d1d'], glow: 'rgba(239,68,68,.85)', core: 'rgba(254,202,202,.4)' },
+  { name: '蓝超巨星',   r: 68,  kind: 'star',    colors: ['#e0f2fe', '#38bdf8', '#1d4ed8'], glow: 'rgba(56,189,248,.9)', core: 'rgba(224,242,254,.45)' },
+  { name: '中子星',     r: 79,  kind: 'neutron', colors: ['#ffffff', '#e0f2fe', '#7dd3fc'], glow: 'rgba(226,232,240,.95)' },
+  { name: '黑洞',       r: 92,  kind: 'blackhole', colors: ['#241531', '#050208', '#000000'], glow: 'rgba(255,140,50,.55)' },
 ];
 const MAX_LEVEL = LEVELS.length;
 
@@ -225,6 +225,7 @@ let dangerActive = false;
 let shakeT = 0;
 let flash = 0;
 let session = 0;
+let lastTierShown = 0;
 
 /* ============ 小工具 ============ */
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -429,14 +430,28 @@ function popup(x, y, text, size, color) {
   popups.push({ x, y, text, life: 1, maxLife: 900, size: size || 16, color: color || '#fff' });
 }
 
-/* ============ 出球 ============ */
-const SPAWN_WEIGHTS = [[1, 30], [2, 28], [3, 20], [4, 14], [5, 8]];
-const SPAWN_TOTAL = 100;
+/* ============ 出球（引力等级：分数越高，掉落的天体越大） ============ */
+const SPAWN_TIERS = [
+  { min: 0,    weights: [30, 28, 20, 14, 8, 0] },   // Lv.1
+  { min: 800,  weights: [18, 24, 24, 18, 10, 6] },  // Lv.2
+  { min: 2000, weights: [10, 18, 26, 22, 14, 10] }, // Lv.3
+  { min: 4000, weights: [4, 10, 22, 28, 20, 16] },  // Lv.4
+];
+
+function gravityTier() {
+  let t = 0;
+  for (let i = 0; i < SPAWN_TIERS.length; i++) {
+    if (score >= SPAWN_TIERS[i].min) t = i;
+  }
+  return t;
+}
 
 function rollLevel() {
-  let r = Math.random() * SPAWN_TOTAL;
-  for (const [lvl, w] of SPAWN_WEIGHTS) {
-    if ((r -= w) < 0) return lvl;
+  const w = SPAWN_TIERS[gravityTier()].weights;
+  const total = w.reduce((a, b) => a + b, 0);
+  let r = Math.random() * total;
+  for (let i = 0; i < w.length; i++) {
+    if ((r -= w[i]) < 0) return i + 1;
   }
   return 1;
 }
@@ -500,6 +515,7 @@ function startGame() {
   score = 0;
   comboCount = 0;
   lastMergeAt = 0;
+  lastTierShown = 0;
   currentLevel = rollLevel();
   nextLevel = rollLevel();
   hasCurrent = true;
@@ -836,6 +852,9 @@ function drawHUD(t) {
   ctx.fillStyle = '#fff';
   setFont(30, '700');
   ctx.fillText(String(score), 24, 66);
+  ctx.fillStyle = 'rgba(139,159,252,.7)';
+  setFont(10, '500');
+  ctx.fillText('引力 Lv.' + (gravityTier() + 1), 26, 88);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = 'rgba(203,213,225,.6)';
@@ -934,7 +953,15 @@ function frame(t) {
     acc = 0;
   }
 
-  if (state === 'playing') updateDanger(dt, t);
+  if (state === 'playing') {
+    updateDanger(dt, t);
+    const tier = gravityTier();
+    if (tier > lastTierShown) {
+      lastTierShown = tier;
+      popups.push({ x: W / 2, y: 300, text: `引力等级 Lv.${tier + 1}`, life: 1, maxLife: 1200, size: 22, color: '#8b9ffc' });
+      vibrate(15);
+    }
+  }
 
   updateEffects(dt);
   render(t);
