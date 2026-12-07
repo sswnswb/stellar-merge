@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05060f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>星际合成 · Stellar Merge</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #05060f; }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+    -webkit-touch-callout: none; height: 100dvh;
+  }
+  #app { position: relative; }
+  canvas { display: block; border-radius: 22px; }
+  #muteBtn {
+    position: absolute; right: 10px; bottom: 10px; width: 34px; height: 34px;
+    border-radius: 50%; border: 1px solid rgba(255,255,255,.15);
+    background: rgba(20,24,48,.55); color: #cbd5e1; font-size: 15px; line-height: 1;
+    display: flex; align-items: center; justify-content: center;
+    z-index: 30; cursor: pointer; padding: 0;
+    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  }
+  .overlay {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(4,6,16,.62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    z-index: 10; padding: 18px;
+  }
+  .overlay.hidden { display: none; }
+  .panel {
+    width: 100%; max-width: 300px; text-align: center; padding: 30px 22px 26px; border-radius: 24px;
+    background: linear-gradient(160deg, rgba(30,36,70,.92), rgba(12,14,30,.96));
+    border: 1px solid rgba(140,170,255,.18);
+    box-shadow: 0 0 60px rgba(80,120,255,.25), inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  .badge { font-size: 10px; letter-spacing: 4px; color: #8b9ffc; opacity: .8; margin-bottom: 10px; }
+  h1 { margin: 0; font-size: 34px; letter-spacing: 6px; color: #fff; text-shadow: 0 0 24px rgba(120,150,255,.6); }
+  h2 { margin: 0 0 4px; font-size: 24px; letter-spacing: 4px; color: #fff; }
+  .sub { margin: 10px 0 4px; color: #aab4d4; font-size: 13px; letter-spacing: 1px; }
+  .chain { margin: 16px 0 0; font-size: 12px; color: #8b9ffc; letter-spacing: 1px; }
+  .chain b { color: #ffd166; }
+  .hint { margin: 14px 0 0; font-size: 11px; line-height: 1.8; color: #6b7699; }
+  .btn {
+    margin-top: 22px; width: 100%; padding: 14px 0; border: none; border-radius: 14px;
+    background: linear-gradient(135deg, #5b7cfa, #8b5cf6); color: #fff;
+    font-size: 17px; font-weight: 700; letter-spacing: 2px; cursor: pointer;
+    box-shadow: 0 8px 24px rgba(91,124,250,.45); font-family: inherit;
+  }
+  .btn:active { transform: scale(.97); }
+  .score-final { font-size: 52px; font-weight: 800; color: #fff; margin: 14px 0 4px; text-shadow: 0 0 30px rgba(120,150,255,.5); }
+  .best-line { font-size: 13px; color: #aab4d4; }
+  .best-line span { color: #ffd166; font-weight: 700; }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="game"></canvas>
+  <button id="muteBtn" aria-label="声音开关">🔊</button>
+
+  <div id="startOverlay" class="overlay">
+    <div class="panel">
+      <div class="badge">STELLAR MERGE</div>
+      <h1>星际合成</h1>
+      <p class="sub">拖动瞄准 · 松手落下</p>
+      <div class="chain">尘埃 → 陨石 → 卫星 → 行星 → 气态巨行星<br>褐矮星 → 恒星 → 红巨星 → 蓝超巨星 → 中子星 → <b>黑洞</b></div>
+      <button id="startBtn" class="btn">开始游戏</button>
+      <p class="hint">两颗相同天体相碰会合成进化<br>堆积超过红色警戒线太久就结束</p>
+    </div>
+  </div>
+
+  <div id="overOverlay" class="overlay hidden">
+    <div class="panel">
+      <div class="badge">GAME OVER</div>
+      <h2>游戏结束</h2>
+      <div class="score-final" id="finalScore">0</div>
+      <div class="best-line">最高纪录 <span id="bestScore">0</span></div>
+      <button id="retryBtn" class="btn">再来一局</button>
+    </div>
+  </div>
+</div>
+
+<script src="matter.min.js"></script>
+<script>
+(() => {
+'use strict';
+
+const { Engine, Bodies, Composite, Body, Events } = Matter;
+
+/* ============ 可调参数 ============ */
+const CONFIG = {
+  gravity: 1.1,          // 重力，越大下落越快
+  dropCooldown: 420,     // 两次落球的最小间隔(ms)
+  dangerTime: 1500,      // 超线停留多久判负(ms)
+  comboWindow: 2000,     // 连击判定窗口(ms)
+  maxCombo: 8,           // 连击倍率上限
+};
+window.__STELLAR_CONFIG__ = CONFIG;
+
+/* ============ 画布与布局 ============ */
+const W = 420, H = 780;
+const LEFT = 24, RIGHT = 396, TOP = 100, BOTTOM = 760;
+const FIELD_W = RIGHT - LEFT;
+const DANGER_Y = 196;
+const SPAWN_Y = 140;
+const TAU = Math.PI * 2;
+const FONT = '"PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif';
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const startOverlay = document.getElementById('startOverlay');
+const overOverlay = document.getElementById('overOverlay');
+const startBtn = document.getElementById('startBtn');
+const retryBtn = document.getElementById('retryBtn');
+const muteBtn = document.getElementById('muteBtn');
+const finalScoreEl = document.getElementById('finalScore');
+const bestScoreEl = document.getElementById('bestScore');
+
+let renderScale = 1;
+
+function resize() {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const scale = Math.min(vw / W, vh / H);
+  const cssW = Math.floor(W * scale);
+  const cssH = Math.floor(H * scale);
+  canvas.style.width = cssW + 'px';
+  canvas.style.height = cssH + 'px';
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  renderScale = (cssW * dpr) / W;
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ============ 天体等级表 ============ */
+const LEVELS = [
+  { name: '尘埃',       r: 14,  kind: 'crater',  colors: ['#d6cbb8', '#a89a80', '#6b5f4a'], glow: null },
+  { name: '陨石',       r: 18,  kind: 'crater',  colors: ['#a2968b', '#6b5d52', '#332b25'], glow: null },
+  { name: '小行星',     r: 23,  kind: 'crater',  colors: ['#c98a5e', '#8f5636', '#4e2c18'], glow: null },
+  { name: '卫星',       r: 29,  kind: 'crater',  colors: ['#f1efed', '#b3ada7', '#6f6862'], glow: null },
+  { name: '行星',       r: 37,  kind: 'earth',   colors: ['#7dd3fc', '#2563eb', '#0b2a6b'], glow: null },
+  { name: '气态巨行星', r: 46,  kind: 'gas',     colors: ['#fde68a', '#f59e0b', '#92400e'], glow: null },
+  { name: '褐矮星',     r: 57,  kind: 'dwarf',   colors: ['#c08457', '#7c3f1d', '#3f1d0b'], glow: 'rgba(180,83,9,.45)' },
+  { name: '恒星',       r: 70,  kind: 'star',    colors: ['#fffbeb', '#fbbf24', '#f97316'], glow: '#fbbf24', core: 'rgba(255,244,190,.4)' },
+  { name: '红巨星',     r: 85,  kind: 'star',    colors: ['#fee2e2', '#ef4444', '#7f1d1d'], glow: 'rgba(239,68,68,.85)', core: 'rgba(254,202,202,.4)' },
+  { name: '蓝超巨星',   r: 102, kind: 'star',    colors: ['#e0f2fe', '#38bdf8', '#1d4ed8'], glow: 'rgba(56,189,248,.9)', core: 'rgba(224,242,254,.45)' },
+  { name: '中子星',     r: 122, kind: 'neutron', colors: ['#ffffff', '#e0f2fe', '#7dd3fc'], glow: 'rgba(226,232,240,.95)' },
+  { name: '黑洞',       r: 146, kind: 'blackhole', colors: ['#241531', '#050208', '#000000'], glow: 'rgba(255,140,50,.55)' },
+];
+const MAX_LEVEL = LEVELS.length;
+
+// 合成得分（索引=新等级）
+const BASE_SCORE = [0, 5, 12, 22, 38, 60, 95, 140, 200, 280, 390, 540, 750];
+
+/* 程序化装饰（固定随机种子，避免画面抖动） */
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+const DECO = LEVELS.map((L, i) => {
+  const rnd = seeded(1000 + i * 7919);
+  const craters = [];
+  if (L.kind === 'crater') {
+    const n = 3 + (i % 3);
+    for (let k = 0; k < n; k++) {
+      craters.push({ a: rnd() * TAU, d: 0.18 + rnd() * 0.6, s: 0.08 + rnd() * 0.14 });
+    }
+  }
+  const land = [];
+  if (L.kind === 'earth') {
+    for (let k = 0; k < 4; k++) {
+      land.push({
+        x: (rnd() * 2 - 1) * 0.55, y: (rnd() * 2 - 1) * 0.55,
+        rx: 0.14 + rnd() * 0.22, ry: 0.10 + rnd() * 0.18, a: rnd() * TAU,
+      });
+    }
+  }
+  const bands = [];
+  if (L.kind === 'gas' || L.kind === 'dwarf') {
+    for (let k = 0; k < 5; k++) {
+      bands.push({ y: -0.6 + k * 0.3 + (rnd() - 0.5) * 0.12, h: 0.06 + rnd() * 0.08, alpha: 0.12 + rnd() * 0.16 });
+    }
+  }
+  return { craters, land, bands };
+});
+
+/* ============ 物理世界 ============ */
+const engine = Engine.create({ enableSleeping: true });
+engine.gravity.y = CONFIG.gravity;
+const world = engine.world;
+
+const wallOpts = { isStatic: true, friction: 0.5, restitution: 0.05, label: 'wall' };
+Composite.add(world, [
+  Bodies.rectangle(LEFT - 10, (TOP + BOTTOM) / 2, 20, BOTTOM - TOP + 200, wallOpts),
+  Bodies.rectangle(RIGHT + 10, (TOP + BOTTOM) / 2, 20, BOTTOM - TOP + 200, wallOpts),
+  Bodies.rectangle((LEFT + RIGHT) / 2, BOTTOM + 10, FIELD_W + 60, 20, wallOpts),
+]);
+
+/* ============ 游戏状态 ============ */
+const balls = new Set();
+const particles = [];
+const popups = [];
+const pendingMerges = [];
+const mergeLock = new Set();
+
+let state = 'ready';          // ready | playing | blackhole | over
+let score = 0;
+let best = 0;
+try { best = Number(localStorage.getItem('stellar_merge_best')) || 0; } catch (e) { best = 0; }
+
+let comboCount = 0;
+let lastMergeAt = 0;
+let currentLevel = 1;
+let nextLevel = 1;
+let hasCurrent = false;
+let cooldownUntil = 0;
+let aimX = W / 2;
+let pointerActive = false;
+let dangerActive = false;
+let shakeT = 0;
+let flash = 0;
+let session = 0;
+
+/* ============ 小工具 ============ */
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rand = (a, b) => a + Math.random() * (b - a);
+
+function setFont(px, weight) {
+  ctx.font = `${weight || 600} ${px}px ${FONT}`;
+}
+
+/* ============ 音效（WebAudio 合成，无素材文件） ============ */
+let actx = null;
+let muted = false;
+
+function unlockAudio() {
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+  } catch (e) { /* ignore */ }
+}
+
+function tone(freq, dur, type, vol, slideTo, delay) {
+  if (muted || !actx) return;
+  try {
+    const t0 = actx.currentTime + (delay || 0);
+    const o = actx.createOscillator();
+    const g = actx.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(freq, t0);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol || 0.14, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(t0); o.stop(t0 + dur + 0.03);
+  } catch (e) { /* ignore */ }
+}
+
+const SCALE = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98, 1975.53];
+
+function sfxDrop() { tone(180, 0.07, 'triangle', 0.05, 120, 0); }
+function sfxMerge(level, combo) {
+  const f = SCALE[Math.min(level - 1, SCALE.length - 1)];
+  tone(f, 0.16, 'sine', 0.16, null, 0);
+  tone(f * 2, 0.10, 'triangle', 0.05, null, 0.01);
+  if (combo >= 2) tone(f * 1.5, 0.12, 'sine', 0.07, null, 0.06);
+}
+function sfxOver() { tone(220, 0.5, 'sawtooth', 0.08, 80, 0); }
+function sfxBlackhole() {
+  tone(160, 1.1, 'sawtooth', 0.10, 35, 0);
+  tone(80, 1.2, 'sine', 0.12, 30, 0.05);
+}
+
+function vibrate(pattern) {
+  try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* ignore */ }
+}
+
+/* ============ 球体创建 / 移除 ============ */
+function createBall(x, y, level, opts) {
+  const r = LEVELS[level - 1].r;
+  const b = Bodies.circle(x, y, r, {
+    label: 'ball',
+    restitution: 0.12,
+    friction: 0.35,
+    frictionStatic: 0.6,
+    frictionAir: 0.006,
+    slop: 0.03,
+  });
+  b.plugin = {
+    level,
+    bornAt: performance.now(),
+    seenBelow: !!(opts && opts.seenBelow),
+    dangerTime: 0,
+    removed: false,
+  };
+  Composite.add(world, b);
+  balls.add(b);
+  return b;
+}
+
+function removeBall(b) {
+  if (!b || b.plugin.removed) return;
+  b.plugin.removed = true;
+  balls.delete(b);
+  Composite.remove(world, b);
+}
+
+/* ============ 碰撞合成 ============ */
+Events.on(engine, 'collisionStart', (ev) => {
+  if (state !== 'playing') return;
+  for (const pair of ev.pairs) {
+    const a = pair.bodyA, b = pair.bodyB;
+    if (a.label !== 'ball' || b.label !== 'ball') continue;
+    if (a.plugin.removed || b.plugin.removed) continue;
+    if (a.plugin.level !== b.plugin.level) continue;
+    if (a.plugin.level >= MAX_LEVEL) continue;
+    if (mergeLock.has(a.id) || mergeLock.has(b.id)) continue;
+    mergeLock.add(a.id);
+    mergeLock.add(b.id);
+    pendingMerges.push([a, b]);
+  }
+});
+
+function processPendingMerges() {
+  mergeLock.clear();
+  if (!pendingMerges.length) return;
+  for (const [a, b] of pendingMerges) {
+    if (a.plugin.removed || b.plugin.removed) continue;
+    if (a.plugin.level !== b.plugin.level) continue;
+    const lvl = a.plugin.level;
+    const nx = (a.position.x + b.position.x) / 2;
+    const ny = (a.position.y + b.position.y) / 2;
+    const vx = (a.velocity.x + b.velocity.x) * 0.25;
+    const vy = (a.velocity.y + b.velocity.y) * 0.2;
+
+    removeBall(a);
+    removeBall(b);
+
+    const nl = lvl + 1;
+    const nb = createBall(nx, ny, nl, { seenBelow: true });
+    Body.setVelocity(nb, { x: vx, y: Math.min(vy, -0.8) });
+
+    const now = performance.now();
+    if (now - lastMergeAt < CONFIG.comboWindow) comboCount++;
+    else comboCount = 1;
+    lastMergeAt = now;
+    const mult = Math.min(comboCount, CONFIG.maxCombo);
+    const gain = Math.round(BASE_SCORE[nl] * (1 + 0.5 * (mult - 1)));
+    score += gain;
+
+    burst(nx, ny, lvl, 12);
+    popup(nx, ny - LEVELS[lvl - 1].r - 6, '+' + gain, 16, '#ffffff');
+    if (comboCount >= 3) {
+      popups.push({ x: W / 2, y: 340, text: `连击 ×${comboCount}`, life: 1, maxLife: 850, size: 24 + Math.min(comboCount, 6) * 2, color: '#ffd166' });
+    }
+    sfxMerge(nl, comboCount);
+    vibrate(12);
+    shakeT = Math.max(shakeT, Math.min(0.35, 0.07 + lvl * 0.02));
+
+    if (nl === MAX_LEVEL) triggerBlackHole(nb);
+  }
+  pendingMerges.length = 0;
+}
+
+/* ============ 黑洞演出 ============ */
+function triggerBlackHole(bh) {
+  state = 'blackhole';
+  const sid = session;
+  shakeT = 1.0;
+  flash = 1;
+  sfxBlackhole();
+  vibrate([30, 60, 40]);
+  popups.push({ x: W / 2, y: 360, text: '黑洞诞生', life: 1, maxLife: 1400, size: 34, color: '#ffb266' });
+
+  setTimeout(() => {
+    if (sid !== session) return;
+    for (const b of [...balls]) {
+      if (b === bh) continue;
+      burst(b.position.x, b.position.y, b.plugin.level, 6);
+      removeBall(b);
+    }
+    score += 2000;
+    popup(W / 2, 400, '+2000', 28, '#ffd166');
+    burst(bh.position.x, bh.position.y, MAX_LEVEL, 60);
+    shakeT = 0.8;
+    vibrate(20);
+  }, 550);
+
+  setTimeout(() => {
+    if (sid !== session) return;
+    if (bh && !bh.plugin.removed) {
+      burst(bh.position.x, bh.position.y, MAX_LEVEL, 40);
+      removeBall(bh);
+    }
+    if (state === 'blackhole') {
+      state = 'playing';
+      currentLevel = nextLevel;
+      nextLevel = rollLevel();
+      hasCurrent = true;
+      cooldownUntil = performance.now() + 150;
+    }
+  }, 1900);
+}
+
+/* ============ 特效 ============ */
+function burst(x, y, level, count) {
+  const c = LEVELS[level - 1].colors;
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * TAU;
+    const sp = 1 + Math.random() * 4.2;
+    particles.push({
+      x, y,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp - 1.2,
+      life: 1,
+      r: 1.5 + Math.random() * 3,
+      color: i % 3 === 0 ? c[0] : (i % 3 === 1 ? c[1] : '#ffffff'),
+    });
+  }
+}
+
+function popup(x, y, text, size, color) {
+  popups.push({ x, y, text, life: 1, maxLife: 900, size: size || 16, color: color || '#fff' });
+}
+
+/* ============ 出球 ============ */
+const SPAWN_WEIGHTS = [[1, 30], [2, 28], [3, 20], [4, 14], [5, 8]];
+const SPAWN_TOTAL = 100;
+
+function rollLevel() {
+  let r = Math.random() * SPAWN_TOTAL;
+  for (const [lvl, w] of SPAWN_WEIGHTS) {
+    if ((r -= w) < 0) return lvl;
+  }
+  return 1;
+}
+
+function dropBall() {
+  if (state !== 'playing' || !hasCurrent) return;
+  const now = performance.now();
+  if (now < cooldownUntil) return;
+  const r = LEVELS[currentLevel - 1].r;
+  const x = clamp(aimX, LEFT + r + 2, RIGHT - r - 2);
+  createBall(x, SPAWN_Y, currentLevel, { seenBelow: false });
+  sfxDrop();
+  hasCurrent = false;
+  cooldownUntil = now + CONFIG.dropCooldown;
+  setTimeout(() => {
+    if (state === 'playing' && !hasCurrent) {
+      currentLevel = nextLevel;
+      nextLevel = rollLevel();
+      hasCurrent = true;
+    }
+  }, CONFIG.dropCooldown);
+}
+
+/* ============ 危险判定 ============ */
+function updateDanger(dt, now) {
+  let active = false;
+  for (const b of balls) {
+    if (b.plugin.removed) continue;
+    if (now - b.plugin.bornAt < 800) continue;
+    if (!b.plugin.seenBelow) {
+      if (b.position.y > DANGER_Y + b.circleRadius + 30) b.plugin.seenBelow = true;
+      else continue;
+    }
+    const top = b.position.y - b.circleRadius;
+    const speed = Math.hypot(b.velocity.x, b.velocity.y);
+    if (top < DANGER_Y && speed < 1.6) {
+      active = true;
+      b.plugin.dangerTime += dt;
+      if (b.plugin.dangerTime > CONFIG.dangerTime) {
+        gameOver();
+        return;
+      }
+    } else {
+      b.plugin.dangerTime = 0;
+    }
+  }
+  dangerActive = active;
+}
+
+/* ============ 开始 / 结束 ============ */
+function startGame() {
+  session++;
+  unlockAudio();
+
+  for (const b of [...balls]) removeBall(b);
+  particles.length = 0;
+  popups.length = 0;
+  pendingMerges.length = 0;
+  mergeLock.clear();
+
+  score = 0;
+  comboCount = 0;
+  lastMergeAt = 0;
+  currentLevel = rollLevel();
+  nextLevel = rollLevel();
+  hasCurrent = true;
+  cooldownUntil = 0;
+  aimX = W / 2;
+  pointerActive = false;
+  dangerActive = false;
+  shakeT = 0;
+  flash = 0;
+  state = 'playing';
+
+  startOverlay.classList.add('hidden');
+  overOverlay.classList.add('hidden');
+}
+
+function gameOver() {
+  if (state === 'over') return;
+  state = 'over';
+  sfxOver();
+  vibrate([40, 80, 40]);
+  shakeT = 0.6;
+  if (score > best) {
+    best = score;
+    try { localStorage.setItem('stellar_merge_best', String(best)); } catch (e) { /* ignore */ }
+  }
+  finalScoreEl.textContent = String(score);
+  bestScoreEl.textContent = String(best);
+  setTimeout(() => {
+    if (state === 'over') overOverlay.classList.remove('hidden');
+  }, 550);
+}
+
+/* ============ 输入 ============ */
+function toLogical(e) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (e.clientX - rect.left) / rect.width * W,
+    y: (e.clientY - rect.top) / rect.height * H,
+  };
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (state !== 'playing') return;
+  e.preventDefault();
+  unlockAudio();
+  aimX = toLogical(e).x;
+  pointerActive = true;
+  if (canvas.setPointerCapture) {
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  }
+});
+
+window.addEventListener('pointermove', (e) => {
+  if (state !== 'playing') return;
+  aimX = toLogical(e).x;
+}, { passive: true });
+
+window.addEventListener('pointerup', () => {
+  if (!pointerActive) return;
+  pointerActive = false;
+  if (state !== 'playing') return;
+  dropBall();
+});
+
+window.addEventListener('pointercancel', () => { pointerActive = false; });
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+muteBtn.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  e.preventDefault();
+  unlockAudio();
+  muted = !muted;
+  muteBtn.textContent = muted ? '🔇' : '🔊';
+});
+
+startBtn.addEventListener('click', startGame);
+retryBtn.addEventListener('click', startGame);
+
+/* ============ 背景星空 ============ */
+const STARS = Array.from({ length: 90 }, (_, i) => {
+  const rnd = seeded(777 + i * 131);
+  return {
+    x: rnd() * W, y: rnd() * H, r: 0.4 + rnd() * 1.4,
+    a: 0.15 + rnd() * 0.55, ph: rnd() * TAU, sp: 0.0005 + rnd() * 0.0015,
+  };
+});
+
+function drawSpace(t) {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#070b1e');
+  g.addColorStop(0.55, '#0b0a24');
+  g.addColorStop(1, '#120a26');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  let ng = ctx.createRadialGradient(80, 170, 0, 80, 170, 260);
+  ng.addColorStop(0, 'rgba(90,70,200,.16)');
+  ng.addColorStop(1, 'rgba(90,70,200,0)');
+  ctx.fillStyle = ng;
+  ctx.fillRect(0, 0, W, H);
+
+  ng = ctx.createRadialGradient(360, 640, 0, 360, 640, 300);
+  ng.addColorStop(0, 'rgba(200,80,160,.10)');
+  ng.addColorStop(1, 'rgba(200,80,160,0)');
+  ctx.fillStyle = ng;
+  ctx.fillRect(0, 0, W, H);
+
+  for (const st of STARS) {
+    ctx.globalAlpha = st.a * (0.65 + 0.35 * Math.sin(t * st.sp + st.ph));
+    ctx.fillStyle = '#dbeafe';
+    ctx.beginPath();
+    ctx.arc(st.x, st.y, st.r, 0, TAU);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ============ 容器 ============ */
+function fieldPath() {
+  const r = 26;
+  ctx.beginPath();
+  ctx.moveTo(LEFT, TOP);
+  ctx.lineTo(LEFT, BOTTOM - r);
+  ctx.quadraticCurveTo(LEFT, BOTTOM, LEFT + r, BOTTOM);
+  ctx.lineTo(RIGHT - r, BOTTOM);
+  ctx.quadraticCurveTo(RIGHT, BOTTOM, RIGHT, BOTTOM - r);
+  ctx.lineTo(RIGHT, TOP);
+}
+
+function drawField(t) {
+  // 内部微光
+  fieldPath();
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(90,120,255,.035)';
+  ctx.fill();
+
+  // 边框
+  ctx.save();
+  fieldPath();
+  ctx.strokeStyle = 'rgba(130,160,255,.32)';
+  ctx.lineWidth = 2;
+  ctx.shadowColor = 'rgba(90,130,255,.55)';
+  ctx.shadowBlur = 14;
+  ctx.stroke();
+  ctx.restore();
+
+  // 警戒线
+  const pulse = 0.5 + 0.5 * Math.sin(t * 0.004);
+  ctx.save();
+  ctx.setLineDash([7, 7]);
+  ctx.strokeStyle = dangerActive
+    ? `rgba(255,80,80,${0.55 + 0.35 * pulse})`
+    : 'rgba(255,110,110,.18)';
+  ctx.lineWidth = dangerActive ? 2 : 1;
+  ctx.beginPath();
+  ctx.moveTo(LEFT + 2, DANGER_Y);
+  ctx.lineTo(RIGHT - 2, DANGER_Y);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/* ============ 天体绘制 ============ */
+function drawOrb(level, x, y, r, angle, t, ghost) {
+  const L = LEVELS[level - 1];
+  const D = DECO[level - 1];
+  const c = L.colors;
+
+  if (L.glow) {
+    ctx.save();
+    ctx.globalAlpha = ghost ? 0.55 : 1;
+    ctx.shadowColor = L.glow;
+    ctx.shadowBlur = r * 0.5 * (0.9 + 0.1 * Math.sin(t * 0.004 + level * 1.7));
+  }
+  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.42, r * 0.08, x, y, r * 1.05);
+  g.addColorStop(0, c[0]);
+  g.addColorStop(0.55, c[1]);
+  g.addColorStop(1, c[2]);
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, TAU);
+  ctx.fillStyle = g;
+  ctx.fill();
+  if (L.glow) ctx.restore();
+
+  // 表面装饰
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, TAU);
+  ctx.clip();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+
+  if (L.kind === 'crater') {
+    for (const cr of D.craters) {
+      const cx = Math.cos(cr.a) * cr.d * r;
+      const cy = Math.sin(cr.a) * cr.d * r;
+      const rr = cr.s * r;
+      ctx.fillStyle = 'rgba(0,0,0,.18)';
+      ctx.beginPath(); ctx.arc(cx, cy, rr, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.07)';
+      ctx.beginPath(); ctx.arc(cx - rr * 0.25, cy - rr * 0.25, rr * 0.5, 0, TAU); ctx.fill();
+    }
+  } else if (L.kind === 'earth') {
+    for (const l of D.land) {
+      ctx.fillStyle = 'rgba(52,211,153,.9)';
+      ctx.beginPath();
+      ctx.ellipse(l.x * r, l.y * r, l.rx * r, l.ry * r, l.a, 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,.75)';
+    ctx.beginPath(); ctx.ellipse(0, -r * 0.86, r * 0.5, r * 0.16, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, r * 0.9, r * 0.42, r * 0.13, 0, 0, TAU); ctx.fill();
+  } else if (L.kind === 'gas' || L.kind === 'dwarf') {
+    for (const b of D.bands) {
+      ctx.fillStyle = `rgba(120,53,15,${b.alpha})`;
+      ctx.beginPath();
+      ctx.ellipse(0, b.y * r, r * 1.3, b.h * r, 0, 0, TAU);
+      ctx.fill();
+    }
+    if (L.kind === 'dwarf') {
+      const g2 = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      g2.addColorStop(0, 'rgba(255,180,120,.25)');
+      g2.addColorStop(1, 'rgba(255,120,40,0)');
+      ctx.fillStyle = g2;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
+    }
+  } else if (L.kind === 'star') {
+    const g2 = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+    g2.addColorStop(0, 'rgba(255,255,255,.85)');
+    g2.addColorStop(0.35, L.core || 'rgba(255,244,190,.35)');
+    g2.addColorStop(1, 'rgba(255,190,60,0)');
+    ctx.fillStyle = g2;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fill();
+  } else if (L.kind === 'neutron') {
+    ctx.fillStyle = 'rgba(255,255,255,.92)';
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.32, 0, TAU); ctx.fill();
+    ctx.strokeStyle = `rgba(186,230,253,${0.28 + 0.18 * Math.sin(t * 0.006)})`;
+    ctx.lineWidth = Math.max(1.5, r * 0.05);
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.62, 0, TAU); ctx.stroke();
+  }
+  ctx.restore();
+
+  // 黑洞吸积盘
+  if (L.kind === 'blackhole') {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(t * 0.0008);
+    ctx.shadowColor = 'rgba(255,140,50,.95)';
+    ctx.shadowBlur = r * 0.35;
+    const rg = ctx.createLinearGradient(-r, 0, r, 0);
+    rg.addColorStop(0, 'rgba(255,200,90,.15)');
+    rg.addColorStop(0.5, 'rgba(255,170,60,.95)');
+    rg.addColorStop(1, 'rgba(255,200,90,.15)');
+    ctx.strokeStyle = rg;
+    ctx.lineWidth = Math.max(2, r * 0.05);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.06, r * 0.34, 0.3, 0, TAU);
+    ctx.stroke();
+    ctx.shadowBlur = r * 0.2;
+    ctx.strokeStyle = 'rgba(255,230,160,.8)';
+    ctx.lineWidth = Math.max(1, r * 0.02);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.9, Math.PI * 0.7, Math.PI * 1.9);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 高光
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, Math.max(0.6, r - Math.max(0.8, r * 0.02)), 0, TAU);
+  ctx.strokeStyle = 'rgba(255,255,255,.10)';
+  ctx.lineWidth = Math.max(0.8, r * 0.03);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.82, Math.PI * 1.08, Math.PI * 1.6);
+  ctx.strokeStyle = 'rgba(255,255,255,.22)';
+  ctx.lineWidth = Math.max(1, r * 0.09);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/* ============ 每帧绘制 ============ */
+function drawParticles() {
+  for (const p of particles) {
+    ctx.globalAlpha = Math.max(0, p.life);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r * Math.max(0.3, p.life), 0, TAU);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawPopups() {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const p of popups) {
+    ctx.globalAlpha = Math.min(1, p.life * 1.6);
+    ctx.fillStyle = p.color;
+    setFont(p.size, '800');
+    ctx.fillText(p.text, p.x, p.y);
+  }
+  ctx.globalAlpha = 1;
+  ctx.textBaseline = 'alphabetic';
+}
+
+function drawGhost(t) {
+  if (state !== 'playing' || !hasCurrent) return;
+  const r = LEVELS[currentLevel - 1].r;
+  const x = clamp(aimX, LEFT + r + 2, RIGHT - r - 2);
+
+  ctx.save();
+  ctx.setLineDash([2, 6]);
+  ctx.strokeStyle = 'rgba(255,255,255,.18)';
+  ctx.beginPath();
+  ctx.moveTo(x, SPAWN_Y + r + 6);
+  ctx.lineTo(x, BOTTOM - 4);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.globalAlpha = 0.92;
+  drawOrb(currentLevel, x, SPAWN_Y, r, 0, t, true);
+  ctx.globalAlpha = 1;
+}
+
+function drawHUD(t) {
+  ctx.textBaseline = 'alphabetic';
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(203,213,225,.6)';
+  setFont(11, '500');
+  ctx.fillText('得分', 26, 32);
+  ctx.fillStyle = '#fff';
+  setFont(30, '700');
+  ctx.fillText(String(score), 24, 66);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(203,213,225,.6)';
+  setFont(11, '500');
+  ctx.fillText('最高', 394, 32);
+  ctx.fillStyle = 'rgba(226,232,240,.92)';
+  setFont(16, '600');
+  ctx.fillText(String(best), 394, 54);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(203,213,225,.5)';
+  setFont(9, '500');
+  ctx.fillText('NEXT', 210, 22);
+  if (nextLevel) {
+    drawOrb(nextLevel, 210, 48, Math.min(LEVELS[nextLevel - 1].r, 14), 0.4, t, true);
+  }
+}
+
+function updateEffects(dt) {
+  const k = dt / 16.67;
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx * k;
+    p.y += p.vy * k;
+    p.vy += 0.18 * k;
+    p.vx *= 0.99;
+    p.life -= dt / 650;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+  for (let i = popups.length - 1; i >= 0; i--) {
+    const p = popups[i];
+    p.y -= 0.6 * k;
+    p.life -= dt / p.maxLife;
+    if (p.life <= 0) popups.splice(i, 1);
+  }
+  if (shakeT > 0) shakeT = Math.max(0, shakeT - dt / 400);
+  if (flash > 0) flash = Math.max(0, flash - dt / 400);
+}
+
+function render(t) {
+  const s = renderScale;
+  ctx.setTransform(s, 0, 0, s, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  drawSpace(t);
+
+  ctx.save();
+  if (shakeT > 0) {
+    const amp = shakeT * 8;
+    ctx.translate((Math.random() - 0.5) * amp, (Math.random() - 0.5) * amp);
+  }
+
+  drawField(t);
+
+  for (const b of balls) {
+    if (b.plugin.removed) continue;
+    drawOrb(b.plugin.level, b.position.x, b.position.y, b.circleRadius, b.angle, t, false);
+  }
+
+  drawGhost(t);
+  drawParticles();
+  drawPopups();
+  drawHUD(t);
+  ctx.restore();
+
+  if (flash > 0) {
+    ctx.save();
+    ctx.globalAlpha = flash * 0.35;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+}
+
+/* ============ 主循环（固定步长物理） ============ */
+let lastT = performance.now();
+let acc = 0;
+const STEP = 1000 / 60;
+
+function frame(t) {
+  requestAnimationFrame(frame);
+  let dt = t - lastT;
+  lastT = t;
+  if (dt > 100) dt = 100;
+  if (dt < 0) dt = 0;
+
+  if (state === 'playing' || state === 'blackhole') {
+    acc += dt;
+    let steps = 0;
+    while (acc >= STEP && steps < 4) {
+      Engine.update(engine, STEP);
+      processPendingMerges();
+      acc -= STEP;
+      steps++;
+    }
+  } else {
+    acc = 0;
+  }
+
+  if (state === 'playing') updateDanger(dt, t);
+
+  updateEffects(dt);
+  render(t);
+}
+
+// 初始化预览
+currentLevel = rollLevel();
+nextLevel = rollLevel();
+
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
