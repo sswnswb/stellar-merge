@@ -154,18 +154,18 @@ resize();
 
 /* ============ 天体等级表 ============ */
 const LEVELS = [
-  { name: '尘埃',       r: 32,  kind: 'crater',  colors: ['#d6cbb8', '#a89a80', '#6b5f4a'], glow: null },
-  { name: '陨石',       r: 35,  kind: 'crater',  colors: ['#a2968b', '#6b5d52', '#332b25'], glow: null },
-  { name: '小行星',     r: 40,  kind: 'crater',  colors: ['#c98a5e', '#8f5636', '#4e2c18'], glow: null },
-  { name: '卫星',       r: 45,  kind: 'crater',  colors: ['#f1efed', '#b3ada7', '#6f6862'], glow: null },
-  { name: '行星',       r: 50,  kind: 'earth',   colors: ['#7dd3fc', '#2563eb', '#0b2a6b'], glow: null },
-  { name: '气态巨行星', r: 56,  kind: 'gas',     colors: ['#fde68a', '#f59e0b', '#92400e'], glow: null },
-  { name: '褐矮星',     r: 63,  kind: 'dwarf',   colors: ['#c08457', '#7c3f1d', '#3f1d0b'], glow: 'rgba(180,83,9,.45)' },
-  { name: '恒星',       r: 71,  kind: 'star',    colors: ['#fffbeb', '#fbbf24', '#f97316'], glow: '#fbbf24', core: 'rgba(255,244,190,.4)' },
-  { name: '红巨星',     r: 79,  kind: 'star',    colors: ['#fee2e2', '#ef4444', '#7f1d1d'], glow: 'rgba(239,68,68,.85)', core: 'rgba(254,202,202,.4)' },
-  { name: '蓝超巨星',   r: 88,  kind: 'star',    colors: ['#e0f2fe', '#38bdf8', '#1d4ed8'], glow: 'rgba(56,189,248,.9)', core: 'rgba(224,242,254,.45)' },
-  { name: '中子星',     r: 98,  kind: 'neutron', colors: ['#ffffff', '#e0f2fe', '#7dd3fc'], glow: 'rgba(226,232,240,.95)' },
-  { name: '黑洞',       r: 111, kind: 'blackhole', colors: ['#241531', '#050208', '#000000'], glow: 'rgba(255,140,50,.55)' },
+  { name: '尘埃',       r: 29,  kind: 'crater',  colors: ['#d6cbb8', '#a89a80', '#6b5f4a'], glow: null },
+  { name: '陨石',       r: 32,  kind: 'crater',  colors: ['#a2968b', '#6b5d52', '#332b25'], glow: null },
+  { name: '小行星',     r: 37,  kind: 'crater',  colors: ['#c98a5e', '#8f5636', '#4e2c18'], glow: null },
+  { name: '卫星',       r: 41,  kind: 'crater',  colors: ['#f1efed', '#b3ada7', '#6f6862'], glow: null },
+  { name: '行星',       r: 46,  kind: 'earth',   colors: ['#7dd3fc', '#2563eb', '#0b2a6b'], glow: null },
+  { name: '气态巨行星', r: 52,  kind: 'gas',     colors: ['#fde68a', '#f59e0b', '#92400e'], glow: null },
+  { name: '褐矮星',     r: 58,  kind: 'dwarf',   colors: ['#c08457', '#7c3f1d', '#3f1d0b'], glow: 'rgba(180,83,9,.45)' },
+  { name: '恒星',       r: 65,  kind: 'star',    colors: ['#fffbeb', '#fbbf24', '#f97316'], glow: '#fbbf24', core: 'rgba(255,244,190,.4)' },
+  { name: '红巨星',     r: 73,  kind: 'star',    colors: ['#fee2e2', '#ef4444', '#7f1d1d'], glow: 'rgba(239,68,68,.85)', core: 'rgba(254,202,202,.4)' },
+  { name: '蓝超巨星',   r: 81,  kind: 'star',    colors: ['#e0f2fe', '#38bdf8', '#1d4ed8'], glow: 'rgba(56,189,248,.9)', core: 'rgba(224,242,254,.45)' },
+  { name: '中子星',     r: 90,  kind: 'neutron', colors: ['#ffffff', '#e0f2fe', '#7dd3fc'], glow: 'rgba(226,232,240,.95)' },
+  { name: '黑洞',       r: 102, kind: 'blackhole', colors: ['#241531', '#050208', '#000000'], glow: 'rgba(255,140,50,.55)' },
 ];
 const MAX_LEVEL = LEVELS.length;
 
